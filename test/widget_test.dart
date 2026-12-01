@@ -1,33 +1,213 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:tito_snap/controller.dart';
 import 'package:tito_snap/main.dart';
+import 'package:tito_snap/pages/profile_page.dart';
+import 'package:tito_snap/widgets.dart';
+
+Finder _tab(String label) => find.descendant(
+      of: find.byType(BottomNavigationBar),
+      matching: find.text(label),
+    );
+
+Future<void> _pumpApp(WidgetTester tester) async {
+  await tester.pumpWidget(const SocialApp());
+}
 
 void main() {
-  testWidgets('Feed shows posts and likes toggle', (WidgetTester tester) async {
-    await tester.pumpWidget(const SocialApp());
+  group('helpers', () {
+    test('timeAgo', () {
+      final now = DateTime(2024, 1, 10, 12);
+      expect(timeAgo(now.subtract(const Duration(seconds: 5)), now: now), 'now');
+      expect(timeAgo(now.subtract(const Duration(minutes: 7)), now: now), '7m');
+      expect(timeAgo(now.subtract(const Duration(hours: 3)), now: now), '3h');
+      expect(timeAgo(now.subtract(const Duration(days: 2)), now: now), '2d');
+      expect(timeAgo(now.subtract(const Duration(days: 15)), now: now), '2w');
+    });
 
-    expect(find.text('Flutter Social'), findsOneWidget);
-    expect(find.text('Ada Lovelace'), findsOneWidget);
-    expect(find.text('12'), findsOneWidget);
-
-    await tester.tap(find.byIcon(Icons.favorite_border).first);
-    await tester.pump();
-
-    expect(find.text('13'), findsOneWidget);
-    expect(find.byIcon(Icons.favorite), findsOneWidget);
+    test('compactCount', () {
+      expect(compactCount(999), '999');
+      expect(compactCount(1200), '1.2k');
+      expect(compactCount(2500000), '2.5M');
+    });
   });
 
-  testWidgets('Can create a new post', (WidgetTester tester) async {
-    await tester.pumpWidget(const SocialApp());
+  group('SocialController', () {
+    test('like toggles count', () {
+      final c = SocialController();
+      final p = c.posts.first;
+      final before = p.likes;
+      c.toggleLike(p);
+      expect(p.likes, before + 1);
+      c.toggleLike(p);
+      expect(p.likes, before);
+    });
 
-    await tester.tap(find.byIcon(Icons.edit));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'Hello world');
-    await tester.tap(find.text('Post'));
-    await tester.pumpAndSettle();
+    test('addPost rejects empty and too long, accepts image only', () {
+      final c = SocialController();
+      final n = c.posts.length;
+      expect(c.addPost('   '), isFalse);
+      expect(c.addPost('x' * (kMaxPostLength + 1)), isFalse);
+      expect(c.posts.length, n);
+      expect(c.addPost('  hi  '), isTrue);
+      expect(c.posts.first.text, 'hi');
+      expect(c.addPost('', image: kImagePalette.first), isTrue);
+      expect(c.posts.length, n + 2);
+    });
 
-    expect(find.text('Hello world'), findsOneWidget);
-    expect(find.text('You'), findsOneWidget);
+    test('addComment rejects blank', () {
+      final c = SocialController();
+      final p = c.posts.first;
+      final n = p.comments.length;
+      expect(c.addComment(p, '  '), isFalse);
+      expect(c.addComment(p, 'ok'), isTrue);
+      expect(p.comments.length, n + 1);
+    });
+
+    test('follow toggles counts and ignores self', () {
+      final c = SocialController();
+      final linus = c.users.firstWhere((u) => u.id == 'linus');
+      final followers = c.followersOf(linus);
+      c.toggleFollow(linus);
+      expect(c.isFollowing(linus), isTrue);
+      expect(c.followersOf(linus), followers + 1);
+      final following = c.followingOf(SocialController.me);
+      c.toggleFollow(SocialController.me);
+      expect(c.followingOf(SocialController.me), following);
+    });
+
+    test('deletePost removes it', () {
+      final c = SocialController();
+      final p = c.posts.first;
+      c.deletePost(p);
+      expect(c.posts.contains(p), isFalse);
+    });
+  });
+
+  group('UI', () {
+    testWidgets('feed shows stories and posts; like toggles', (tester) async {
+      await _pumpApp(tester);
+      expect(find.text('Flutter Social'), findsOneWidget);
+      expect(find.byKey(const ValueKey('story_ada')), findsOneWidget);
+      expect(find.text('Ada Lovelace'), findsOneWidget);
+      expect(find.text('12'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('like_p1')));
+      await tester.pump();
+      expect(find.text('13'), findsOneWidget);
+      expect(find.byIcon(Icons.favorite), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('like_p1')));
+      await tester.pump();
+      expect(find.text('12'), findsOneWidget);
+    });
+
+    testWidgets('post detail shows comments and adds one', (tester) async {
+      await _pumpApp(tester);
+      await tester.tap(find.byKey(const ValueKey('comment_p1')));
+      await tester.pumpAndSettle();
+      expect(find.text('Comments (3)'), findsOneWidget);
+      expect(find.text('Welcome to the club!'), findsOneWidget);
+
+      // Blank comments are ignored.
+      await tester.tap(find.byKey(const ValueKey('send_comment')));
+      await tester.pump();
+      expect(find.text('Comments (3)'), findsOneWidget);
+
+      await tester.enterText(
+          find.byKey(const ValueKey('comment_field')), 'Great post');
+      await tester.tap(find.byKey(const ValueKey('send_comment')));
+      await tester.pump();
+      expect(find.text('Comments (4)'), findsOneWidget);
+      expect(find.text('Great post'), findsOneWidget);
+    });
+
+    testWidgets('compose: empty disabled, then posts to the top', (tester) async {
+      await _pumpApp(tester);
+      await tester.tap(find.byIcon(Icons.edit));
+      await tester.pumpAndSettle();
+
+      TextButton postButton() =>
+          tester.widget<TextButton>(find.byKey(const ValueKey('post_button')));
+      expect(postButton().onPressed, isNull);
+
+      await tester.enterText(
+          find.byKey(const ValueKey('compose_field')), 'Hello world');
+      await tester.pump();
+      expect(postButton().onPressed, isNotNull);
+
+      await tester.tap(find.byKey(const ValueKey('post_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Hello world'), findsOneWidget);
+    });
+
+    testWidgets('compose: photo alone enables posting', (tester) async {
+      await _pumpApp(tester);
+      await tester.tap(find.byIcon(Icons.edit));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('add_photo')));
+      await tester.pump();
+      final button =
+          tester.widget<TextButton>(find.byKey(const ValueKey('post_button')));
+      expect(button.onPressed, isNotNull);
+    });
+
+    testWidgets('profile tab shows own stats and posts', (tester) async {
+      await _pumpApp(tester);
+      await tester.tap(_tab('Profile'));
+      await tester.pump();
+      expect(find.text('@you'), findsOneWidget);
+      expect(find.text('Posts'), findsOneWidget);
+      expect(find.byKey(const ValueKey('follow_button')), findsNothing);
+      expect(find.byType(PostTile), findsOneWidget);
+    });
+
+    testWidgets('explore search: no results and user result + follow',
+        (tester) async {
+      await _pumpApp(tester);
+      await tester.tap(_tab('Explore'));
+      await tester.pump();
+
+      await tester.enterText(
+          find.byKey(const ValueKey('search_field')), 'zzzz');
+      await tester.pump();
+      expect(find.text('No results found.'), findsOneWidget);
+
+      await tester.enterText(
+          find.byKey(const ValueKey('search_field')), 'linus');
+      await tester.pump();
+      await tester.tap(find.widgetWithText(ListTile, 'Linus T.'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Follow'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('follow_button')));
+      await tester.pump();
+      expect(find.text('Following'), findsWidgets);
+      expect(find.text('Follow'), findsNothing);
+    });
+
+    testWidgets('story opens and closes', (tester) async {
+      await _pumpApp(tester);
+      await tester.tap(find.byKey(const ValueKey('story_ada')));
+      await tester.pumpAndSettle();
+      expect(find.text("Ada's story"), findsOneWidget);
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      expect(find.text("Ada's story"), findsNothing);
+    });
+
+    testWidgets('delete own post from detail', (tester) async {
+      await _pumpApp(tester);
+      await tester.tap(_tab('Profile'));
+      await tester.pump();
+      await tester.tap(find.byType(PostTile).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('delete_p5')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      expect(find.text('No posts yet.'), findsOneWidget);
+    });
   });
 }
