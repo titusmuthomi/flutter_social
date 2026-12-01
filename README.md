@@ -31,6 +31,11 @@ with in-memory sample data; no network, assets or extra packages are needed.
 
 State lives in `SocialController`; pages rebuild through `AnimatedBuilder`.
 
+## Setup
+
+1. Install Flutter (Dart SDK `>=2.18.1 <3.0.0`, i.e. a Flutter 3.0-3.3 era SDK).
+2. `flutter pub get`
+
 ## Run
 
     flutter pub get
@@ -39,3 +44,25 @@ State lives in `SocialController`; pages rebuild through `AnimatedBuilder`.
     flutter analyze
 
 The Dart SDK constraint is `>=2.18.1 <3.0.0`.
+
+## Tests
+
+`test/widget_test.dart` covers the time/count helpers, `SocialController`
+rules (likes, validation, follows, delete) and widget flows: feed and likes,
+post detail and comments, compose, profile tab, explore search and follow,
+stories, and deleting a post. They were written by static reading and have
+not been executed in this environment.
+
+## Known limitations
+
+- Data is in memory only: restarting the app resets all posts, likes and
+  follows. There is no backend, login or persistence.
+- "Photos" are generated gradients, and stories show a title card only.
+- The Dart package is still named `tito_snap` (it appears in the Android
+  package path, Linux/Windows build files and test imports); renaming it
+  would touch every platform folder.
+- The remaining `TODO` comments live in generated platform boilerplate
+  (`android/app/build.gradle`: application ID and release signing config;
+  `linux/` and `windows/` `flutter/CMakeLists.txt`). They need project-specific
+  values (your own application ID and signing keystore) or are Flutter tool
+  notes, so they were left as is.
