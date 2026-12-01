@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:tito_snap/controller.dart';
-import 'package:tito_snap/main.dart';
-import 'package:tito_snap/pages/profile_page.dart';
-import 'package:tito_snap/widgets.dart';
+import 'package:flutter_social/controller.dart';
+import 'package:flutter_social/main.dart';
+import 'package:flutter_social/pages/profile_page.dart';
+import 'package:flutter_social/widgets.dart';
 
 Finder _tab(String label) => find.descendant(
       of: find.byType(BottomNavigationBar),
@@ -82,6 +83,44 @@ void main() {
       final p = c.posts.first;
       c.deletePost(p);
       expect(c.posts.contains(p), isFalse);
+    });
+  });
+
+  group('persistence', () {
+    test('state survives a restart', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final prefs = await SharedPreferences.getInstance();
+      final a = SocialController(prefs: prefs);
+      final linus = a.users.firstWhere((u) => u.id == 'linus');
+      a.addPost('persisted', image: kImagePalette[2]);
+      final newId = a.posts.first.id;
+      a.toggleLike(a.posts.firstWhere((p) => p.id == 'p1'));
+      a.toggleSaved(a.posts.firstWhere((p) => p.id == 'p2'));
+      a.addComment(a.posts.firstWhere((p) => p.id == 'p3'), 'remember me');
+      a.deletePost(a.posts.firstWhere((p) => p.id == 'p4'));
+      a.toggleFollow(linus);
+      a.markStoryViewed(linus);
+
+      final b = SocialController(prefs: prefs);
+      expect(b.posts.first.id, newId);
+      expect(b.posts.first.text, 'persisted');
+      expect(b.posts.first.image, kImagePalette[2]);
+      final p1 = b.posts.firstWhere((p) => p.id == 'p1');
+      expect(p1.liked, isTrue);
+      expect(p1.likes, 13);
+      expect(b.posts.firstWhere((p) => p.id == 'p2').saved, isTrue);
+      expect(b.posts.firstWhere((p) => p.id == 'p3').comments.last.text,
+          'remember me');
+      expect(b.posts.any((p) => p.id == 'p4'), isFalse);
+      expect(b.isFollowing(linus), isTrue);
+      expect(b.hasViewedStory(linus), isTrue);
+    });
+
+    test('corrupt saved state falls back to seed data', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{kStateKey: '{oops'});
+      final prefs = await SharedPreferences.getInstance();
+      final c = SocialController(prefs: prefs);
+      expect(c.posts.length, 5);
     });
   });
 

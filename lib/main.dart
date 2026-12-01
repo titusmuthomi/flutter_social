@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'controller.dart';
 import 'pages/compose_page.dart';
@@ -6,12 +7,17 @@ import 'pages/explore_page.dart';
 import 'pages/feed_page.dart';
 import 'pages/profile_page.dart';
 
-void main() {
-  runApp(const SocialApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final prefs = await SharedPreferences.getInstance();
+  runApp(SocialApp(prefs: prefs));
 }
 
 class SocialApp extends StatelessWidget {
-  const SocialApp({super.key});
+  /// [prefs] enables persistence; leave null for an in-memory app (tests).
+  const SocialApp({super.key, this.prefs});
+
+  final SharedPreferences? prefs;
 
   @override
   Widget build(BuildContext context) {
@@ -19,21 +25,24 @@ class SocialApp extends StatelessWidget {
       title: 'Flutter Social',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(primarySwatch: Colors.blue),
-      home: const HomeShell(),
+      home: HomeShell(prefs: prefs),
     );
   }
 }
 
 /// Bottom-navigation shell: Home, Explore and Profile tabs.
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key});
+  const HomeShell({super.key, this.prefs});
+
+  final SharedPreferences? prefs;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
 }
 
 class _HomeShellState extends State<HomeShell> {
-  final SocialController _controller = SocialController();
+  late final SocialController _controller =
+      SocialController(prefs: widget.prefs);
   int _index = 0;
 
   static const List<String> _titles = <String>['Flutter Social', 'Explore', 'Profile'];

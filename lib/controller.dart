@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'models.dart';
 
@@ -13,11 +16,22 @@ const List<PostImage> kImagePalette = <PostImage>[
   PostImage(colors: [Color(0xFF2193B0), Color(0xFF6DD5ED)], icon: Icons.beach_access),
 ];
 
+/// Key under which the persisted state is stored.
+const String kStateKey = 'flutter_social_state_v1';
+
 /// Holds all app state: users, posts, follows and viewed stories.
+///
+/// When [prefs] is given, user-made changes (new posts, deletions, comments,
+/// likes, bookmarks, follows, viewed stories) are saved after every change and
+/// restored on the next start. Without it the state is in memory only.
 class SocialController extends ChangeNotifier {
-  SocialController() {
+  SocialController({SharedPreferences? prefs}) : _prefs = prefs {
     _seed();
+    _restore();
   }
+
+  final SharedPreferences? _prefs;
+  final Set<String> _deleted = <String>{};
 
   static const User me = User(
     id: 'me',
@@ -76,6 +90,7 @@ class SocialController extends ChangeNotifier {
   final Set<String> _following = <String>{'ada', 'grace', 'alan'};
   final Set<String> _viewedStories = <String>{};
   int _nextId = 100;
+  static const Set<String> _seedIds = <String>{'p1', 'p2', 'p3', 'p4', 'p5'};
 
   List<User> get users => <User>[me, ..._others];
   List<Post> get posts => List<Post>.unmodifiable(_posts);
@@ -114,7 +129,7 @@ class SocialController extends ChangeNotifier {
           comments: [
             Comment(author: grace, text: 'Welcome to the club!', createdAt: now.subtract(const Duration(minutes: 20))),
             Comment(author: alan, text: 'Nice. Try ListView next.', createdAt: now.subtract(const Duration(minutes: 10))),
-            Comment(author: me, text: 'Congrats!', createdAt: now.subtract(const Duration(minutes: 5))),
+            Comment(author: me, text: 'Congrats!', createdAt: now.subtract(const Duration(minutes: 5)), seeded: true),
           ]),
       make('p2', grace, 'Sunset after a long debugging session.', 180,
           image: kImagePalette[0], likes: 8, comments: [
@@ -125,6 +140,102 @@ class SocialController extends ChangeNotifier {
           image: kImagePalette[2], likes: 30),
       make('p5', me, 'Hello Flutter Social!', 3000, image: kImagePalette[1], likes: 4),
     ]);
+  }
+
+  @override
+  void notifyListeners() {
+    _persist();
+    super.notifyListeners();
+  }
+
+  void _persist() {
+    final prefs = _prefs;
+    if (prefs == null) return;
+    final ownPosts = _posts
+        .where((p) => p.author.id == me.id && !_seedIds.contains(p.id))
+        .map((p) => <String, Object?>{
+              'id': p.id,
+              'text': p.text,
+              'at': p.createdAt.millisecondsSinceEpoch,
+              'image': p.image == null ? -1 : kImagePalette.indexOf(p.image!),
+            })
+        .toList();
+    final comments = <Map<String, Object?>>[];
+    for (final p in _posts) {
+      for (final c in p.comments) {
+        if (c.author.id == me.id && !c.seeded) {
+          comments.add(<String, Object?>{
+            'post': p.id,
+            'text': c.text,
+            'at': c.createdAt.millisecondsSinceEpoch,
+          });
+        }
+      }
+    }
+    prefs.setString(
+      kStateKey,
+      jsonEncode(<String, Object?>{
+        'nextId': _nextId,
+        'deleted': _deleted.toList(),
+        'liked': _posts.where((p) => p.liked).map((p) => p.id).toList(),
+        'saved': _posts.where((p) => p.saved).map((p) => p.id).toList(),
+        'following': _following.toList(),
+        'viewed': _viewedStories.toList(),
+        'posts': ownPosts,
+        'comments': comments,
+      }),
+    );
+  }
+
+  void _restore() {
+    final raw = _prefs?.getString(kStateKey);
+    if (raw == null) return;
+    try {
+      final data = jsonDecode(raw) as Map<String, dynamic>;
+      Set<String> ids(String k) =>
+          ((data[k] as List<dynamic>?) ?? <dynamic>[]).cast<String>().toSet();
+      _deleted.addAll(ids('deleted'));
+      _posts.removeWhere((p) => _deleted.contains(p.id));
+      for (final j in (data['posts'] as List<dynamic>? ?? <dynamic>[])) {
+        final m = j as Map<String, dynamic>;
+        final img = m['image'] as int;
+        _posts.add(Post(
+          id: m['id'] as String,
+          author: me,
+          text: m['text'] as String,
+          createdAt: DateTime.fromMillisecondsSinceEpoch(m['at'] as int),
+          image: img >= 0 && img < kImagePalette.length ? kImagePalette[img] : null,
+        ));
+      }
+      _posts.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      for (final j in (data['comments'] as List<dynamic>? ?? <dynamic>[])) {
+        final m = j as Map<String, dynamic>;
+        for (final p in _posts) {
+          if (p.id == m['post']) {
+            p.comments.add(Comment(
+              author: me,
+              text: m['text'] as String,
+              createdAt: DateTime.fromMillisecondsSinceEpoch(m['at'] as int),
+            ));
+          }
+        }
+      }
+      final liked = ids('liked'), saved = ids('saved');
+      for (final p in _posts) {
+        if (liked.contains(p.id)) {
+          p.liked = true;
+          p.likes += 1;
+        }
+        p.saved = saved.contains(p.id);
+      }
+      _following
+        ..clear()
+        ..addAll(ids('following'));
+      _viewedStories.addAll(ids('viewed'));
+      _nextId = (data['nextId'] as int?) ?? _nextId;
+    } catch (_) {
+      // Corrupt saved state: ignore it and start from the seed data.
+    }
   }
 
   void toggleLike(Post post) {
@@ -168,7 +279,10 @@ class SocialController extends ChangeNotifier {
   }
 
   void deletePost(Post post) {
-    if (_posts.remove(post)) notifyListeners();
+    if (_posts.remove(post)) {
+      _deleted.add(post.id);
+      notifyListeners();
+    }
   }
 
   /// Adds a comment from the current user. Returns false for blank/too long.

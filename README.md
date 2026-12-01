@@ -1,7 +1,7 @@
 # Flutter Social
 
 A social media UI in Flutter: Flutter 101 project. Everything runs locally
-with in-memory sample data; no network, assets or extra packages are needed.
+with sample data saved on the device; no network or assets are needed.
 
 ## Features
 
@@ -18,6 +18,7 @@ with in-memory sample data; no network, assets or extra packages are needed.
 - **Profiles** for every user: stats, follow/unfollow (follower count updates),
   post grid, and your own profile as a bottom-navigation tab.
 - **Bottom navigation**: Home, Explore, Profile.
+- **Persistence** across restarts (see below).
 
 ## Project layout
 
@@ -33,7 +34,7 @@ State lives in `SocialController`; pages rebuild through `AnimatedBuilder`.
 
 ## Setup
 
-1. Install Flutter (Dart SDK `>=2.18.1 <3.0.0`, i.e. a Flutter 3.0-3.3 era SDK).
+1. Install Flutter (Dart SDK `>=2.18.1 <3.0.0`).
 2. `flutter pub get`
 
 ## Run
@@ -53,16 +54,33 @@ post detail and comments, compose, profile tab, explore search and follow,
 stories, and deleting a post. They were written by static reading and have
 not been executed in this environment.
 
+## Persistence
+
+State is saved with `shared_preferences` as one JSON string: your posts,
+deletions, comments, likes, bookmarks, follows and viewed stories. A corrupt
+or missing value falls back to the built-in sample data. Tests build the app
+without preferences, so they run in memory.
+
+## Identifiers
+
+Dart package `flutter_social`; Android applicationId and iOS/macOS bundle id
+`dev.fluttersocial.app`. Change them (and the Kotlin package path
+`android/app/src/main/kotlin/dev/fluttersocial/app`) together if you publish
+under your own domain.
+
+## Release signing (Android)
+
+Create `android/key.properties` (never commit it) with `storeFile`,
+`storePassword`, `keyAlias` and `keyPassword`. If it is absent, release builds
+are signed with the debug key so `flutter run --release` still works.
+
 ## Known limitations
 
-- Data is in memory only: restarting the app resets all posts, likes and
-  follows. There is no backend, login or persistence.
+- Persistence is local only: there is no backend, login or sync, and the
+  sample users and their posts are fixed.
 - "Photos" are generated gradients, and stories show a title card only.
-- The Dart package is still named `tito_snap` (it appears in the Android
-  package path, Linux/Windows build files and test imports); renaming it
-  would touch every platform folder.
-- The remaining `TODO` comments live in generated platform boilerplate
-  (`android/app/build.gradle`: application ID and release signing config;
-  `linux/` and `windows/` `flutter/CMakeLists.txt`). They need project-specific
-  values (your own application ID and signing keystore) or are Flutter tool
-  notes, so they were left as is.
+- `pubspec.lock` has not been regenerated for the `shared_preferences`
+  dependency (Flutter was not available); run `flutter pub get` once.
+- The Flutter tool notes marked `TODO` in `linux/flutter/CMakeLists.txt` and
+  `windows/flutter/CMakeLists.txt` are part of generated platform files and
+  are left untouched. Real release signing needs your own keystore.

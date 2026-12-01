@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.example.tito_snap">
+    package="dev.fluttersocial.app">
    <application
-        android:label="tito_snap"
+        android:label="Flutter Social"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

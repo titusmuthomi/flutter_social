@@ -35,11 +35,19 @@ class PostImage {
 }
 
 class Comment {
-  Comment({required this.author, required this.text, required this.createdAt});
+  Comment({
+    required this.author,
+    required this.text,
+    required this.createdAt,
+    this.seeded = false,
+  });
 
   final User author;
   final String text;
   final DateTime createdAt;
+
+  /// True for built-in sample comments (not persisted).
+  final bool seeded;
 }
 
 class Post {
